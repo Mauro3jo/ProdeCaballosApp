@@ -1,0 +1,54 @@
+name: Mobile security and build
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: ProdeCaballosApp
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ProdeCaballosApp/package-lock.json
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Report all advisories; block critical findings
+        # Known non-critical findings remain visible until the RN/Metro upgrade.
+        run: npm audit --audit-level=critical
+      - name: Type check
+        run: npx --no-install tsc --noEmit
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test -- --ci --runInBand
+      - name: Android production JavaScript bundle
+        run: |
+          mkdir -p "$RUNNER_TEMP/mobile-bundle/assets"
+          npx --no-install react-native bundle --platform android --dev false --entry-file index.js --bundle-output "$RUNNER_TEMP/mobile-bundle/index.android.bundle" --assets-dest "$RUNNER_TEMP/mobile-bundle/assets" --reset-cache
+          test -s "$RUNNER_TEMP/mobile-bundle/index.android.bundle"
+      - name: Install Android toolchain
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006"
+      - name: Android debug compile (x86_64)
+        # Uses only the standard debug build configuration, no release signing or deployment.
+        run: bash android/gradlew -p android :app:assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon
