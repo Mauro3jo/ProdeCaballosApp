@@ -17,7 +17,6 @@ jobs:
     env:
       CI: 'true'
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
-      BUNDLE_PATH: ${{ runner.temp }}/prode-ruby-gems
       COCOAPODS_DISABLE_STATS: 'true'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -40,6 +39,8 @@ jobs:
           node-version: '24.22.3'
           cache: npm
           cache-dependency-path: ProdeCaballosApp/package-lock.json
+      - name: Configure isolated Bundler path
+        run: printf 'BUNDLE_PATH=%s/prode-ruby-gems\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: '3.3.14'
