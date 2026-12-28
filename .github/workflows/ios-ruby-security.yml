@@ -3,6 +3,8 @@ name: iOS Ruby security and simulator build
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -55,23 +57,11 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-version
       - name: Install locked JavaScript dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Determine lockfile gate
-        id: locks
+      - name: Verify committed lockfiles
         run: |
-          if [[ -f Gemfile.lock && -f ios/Podfile.lock ]]; then
-            git ls-files --error-unmatch Gemfile.lock ios/Podfile.lock
-            echo "mode=frozen" >> "$GITHUB_OUTPUT"
-          elif [[ ! -e Gemfile.lock && ! -e ios/Podfile.lock ]]; then
-            echo "mode=bootstrap" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::Commit both Ruby and CocoaPods lockfiles together."
-            exit 1
-          fi
-      - name: Generate initial Ruby lockfile
-        if: steps.locks.outputs.mode == 'bootstrap'
-        run: |
-          bundle lock
-          bundle lock --add-platform ruby
+          git ls-files --error-unmatch Gemfile.lock ios/Podfile.lock
+          test -s Gemfile.lock
+          test -s ios/Podfile.lock
       - name: Install locked Ruby gems and verify targeted versions
         env:
           BUNDLE_FROZEN: 'true'
@@ -96,16 +86,10 @@ jobs:
             end
           '
           bundle exec pod --version
-      - name: Install CocoaPods
+      - name: Install CocoaPods with committed lockfile
         env:
           BUNDLE_FROZEN: 'true'
-          LOCK_MODE: ${{ steps.locks.outputs.mode }}
-        run: |
-          if [[ "$LOCK_MODE" == "frozen" ]]; then
-            bundle exec pod install --project-directory=ios --deployment
-          else
-            bundle exec pod install --project-directory=ios
-          fi
+        run: bundle exec pod install --project-directory=ios --deployment
       - name: Build unsigned iOS simulator application
         run: |
           export NODE_BINARY="$(command -v node)"
@@ -124,21 +108,5 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = 'org.reactjs.native.example.ProdeCaballosApp'
           test "$(plutil -extract MinimumOSVersion raw -o - "$app/Info.plist")" = '15.1'
           # No simulator launch: the application points to a live website.
-      - name: Upload generated lockfiles for review
-        if: always() && steps.locks.outputs.mode == 'bootstrap'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: prode-ios-reviewed-lockfiles
-          path: |
-            ProdeCaballosApp/Gemfile.lock
-            ProdeCaballosApp/ios/Podfile.lock
-          if-no-files-found: error
-          retention-days: 2
-      - name: Require committed lockfiles before merge
-        if: steps.locks.outputs.mode == 'bootstrap'
-        run: |
-          echo "::error::Bootstrap is not a mergeable result. Review the generated lockfiles, commit both and rerun for a frozen build."
-          exit 1
       - name: Verify lockfiles were not rewritten
-        if: steps.locks.outputs.mode == 'frozen'
         run: git diff --exit-code -- Gemfile.lock ios/Podfile.lock
